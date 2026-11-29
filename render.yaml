@@ -1,0 +1,30 @@
+# Render.com Blueprint — PalmaPlay
+# Tam statik sayt. Heç bir server/backend yoxdur.
+# Render Dashboard-da: New → Blueprint → bu repoyu seçin.
+# Və ya əl ilə: New → Static Site →
+#   Build Command:     npm run build
+#   Publish Directory: public
+services:
+  - type: web
+    name: palmaplay
+    runtime: static
+    branch: main
+    buildCommand: npm run build
+    staticPublishPath: ./public
+    autoDeployTrigger: commit
+    headers:
+      - path: /static/*
+        name: Cache-Control
+        value: public, max-age=604800
+      - path: /videos.json
+        name: Cache-Control
+        value: public, max-age=3600
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: SAMEORIGIN
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin

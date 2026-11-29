@@ -1,12 +1,6 @@
 # Dependencies
 node_modules/
-
-# Build output
-dist/
-.vite/
-
-# Wrangler local state
-.wrangler/
+package-lock.json
 
 # Environment
 .env
@@ -14,7 +8,7 @@ dist/
 !.env.example
 .dev.vars
 
-# PM2
+# PM2 / logs
 .pm2/
 pids/
 logs/
@@ -32,3 +26,8 @@ Thumbs.db
 *.bak
 *.tar.gz
 *.zip
+
+# Köhnə backend artefaktları (artıq istifadə olunmur)
+dist/
+.wrangler/
+.vite/

@@ -1,8 +1,8 @@
 /* ==========================================================================
-   PalmaPlay — app.js
-   Bütün interaktivlik: menyu, axtarış təklifləri, hover/swipe intro,
-   video sonu ekranı, paylaşma, izlənmə sayğacı.
-   Xarici asılılıq yoxdur — sürətli və sabitdir.
+   PalmaPlay — app.js  (TAM STATİK)
+   Heç bir backend/API yoxdur. Bütün məlumat /videos.json statik faylından
+   oxunur, izlənmə sayğacları isə yalnız brauzerdə (localStorage) saxlanılır.
+   Xarici asılılıq yoxdur.
    ========================================================================== */
 (function () {
   'use strict';
@@ -20,6 +20,33 @@
   }
   function on(el, ev, fn, opts) {
     if (el) el.addEventListener(ev, fn, opts);
+  }
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+  function fmtViews(n) {
+    var v = isFinite(n) && n > 0 ? Math.floor(n) : 0;
+    return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  }
+  var AZ_MONTHS = [
+    'yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun',
+    'iyul', 'avqust', 'sentyabr', 'oktyabr', 'noyabr', 'dekabr'
+  ];
+  function fmtDate(iso) {
+    var dt = new Date(iso);
+    if (isNaN(dt.getTime())) return '';
+    return dt.getUTCDate() + ' ' + AZ_MONTHS[dt.getUTCMonth()] + ' ' + dt.getUTCFullYear();
+  }
+  function fmtDuration(sec) {
+    var s = Math.max(0, Math.round(sec || 0));
+    var m = Math.floor(s / 60);
+    var r = s % 60;
+    return m + ':' + (r < 10 ? '0' + r : r);
   }
 
   /* ---------------------------------------------------------------- toast */
@@ -41,6 +68,42 @@
       toastEl.classList.remove('is-visible');
     }, 2200);
   }
+
+  /* ==================================================================
+     SAYĞACLAR — yalnız brauzer yaddaşı (localStorage)
+     ================================================================== */
+  var VIEW_KEY = 'pp:views';
+  function readViews() {
+    try {
+      var raw = localStorage.getItem(VIEW_KEY);
+      var obj = raw ? JSON.parse(raw) : {};
+      return obj && typeof obj === 'object' ? obj : {};
+    } catch (e) {
+      return {};
+    }
+  }
+  function saveViews(obj) {
+    try {
+      localStorage.setItem(VIEW_KEY, JSON.stringify(obj));
+    } catch (e) {}
+  }
+  var localViews = readViews();
+
+  /** HTML-də yazılmış baza rəqəmə brauzerdəki əlavəni tətbiq edir */
+  function applyLocalViews() {
+    $$('[data-views-for]').forEach(function (el) {
+      var slug = el.getAttribute('data-views-for');
+      if (!slug) return;
+      if (!el.getAttribute('data-base')) {
+        el.setAttribute('data-base', String(el.textContent || '').replace(/\s/g, ''));
+      }
+      var base = parseInt(el.getAttribute('data-base'), 10);
+      if (!isFinite(base)) base = 0;
+      var extra = localViews[slug] || 0;
+      if (extra > 0) el.textContent = fmtViews(base + extra);
+    });
+  }
+  applyLocalViews();
 
   /* --------------------------------------------------------- mobile menu */
   (function menu() {
@@ -85,21 +148,16 @@
       if (top) top.classList.toggle('is-visible', window.scrollY > 420);
       ticking = false;
     }
-    on(
-      window,
-      'scroll',
-      function () {
-        if (!ticking) {
-          ticking = true;
-          window.requestAnimationFrame(update);
-        }
-      },
-      { passive: true }
-    );
+    on(window, 'scroll', function () {
+      if (!ticking) {
+        ticking = true;
+        window.requestAnimationFrame(update);
+      }
+    }, { passive: true });
     update();
   })();
 
-  /* ------------------------------------------------------------- to top */
+  /* -------------------------------------------------------------- to top */
   (function toTop() {
     var btn = $('#toTop');
     if (!btn) return;
@@ -125,15 +183,13 @@
     if (!video) return;
     loadPreview(video, url);
     if (video.readyState >= 2) {
-      video.currentTime = 0;
+      try { video.currentTime = 0; } catch (e) {}
     }
     var p = video.play();
     if (p && typeof p.then === 'function') {
       p.then(function () {
         host.classList.add('is-previewing', 'is-playing');
-      }).catch(function () {
-        /* autoplay bloklanıbsa səssizcə keç */
-      });
+      }).catch(function () {});
     } else {
       host.classList.add('is-previewing', 'is-playing');
     }
@@ -164,8 +220,6 @@
     var showTimer = 0;
     var lastPointer = '';
 
-    /* Hover: mouseenter + pointerenter birlikdə — brauzer dəstəyindən asılı olmayaraq işləyir.
-       Toxunma (touch) hadisələri burada işlənmir, aşağıdakı swipe bloku işləyir. */
     function beginHover(e) {
       if (e && e.pointerType && e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
       lastPointer = 'mouse';
@@ -203,35 +257,28 @@
       tracking = false,
       swiping = false;
 
-    host.addEventListener(
-      'touchstart',
-      function (e) {
-        if (e.touches.length !== 1) return;
-        tx = e.touches[0].clientX;
-        ty = e.touches[0].clientY;
-        tracking = true;
-        swiping = false;
-      },
-      { passive: true }
-    );
+    host.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1) return;
+      tx = e.touches[0].clientX;
+      ty = e.touches[0].clientY;
+      tracking = true;
+      swiping = false;
+      lastPointer = 'touch';
+    }, { passive: true });
 
-    host.addEventListener(
-      'touchmove',
-      function (e) {
-        if (!tracking) return;
-        var t = e.touches[0];
-        var dx = t.clientX - tx;
-        var dy = t.clientY - ty;
-        if (!swiping && Math.abs(dx) > 34 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-          swiping = true;
-          if (dx > 0) {
-            startPreview(host, video, url);
-            host.classList.add('is-swipezone');
-          }
+    host.addEventListener('touchmove', function (e) {
+      if (!tracking) return;
+      var t = e.touches[0];
+      var dx = t.clientX - tx;
+      var dy = t.clientY - ty;
+      if (!swiping && Math.abs(dx) > 34 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        swiping = true;
+        if (dx > 0) {
+          startPreview(host, video, url);
+          host.classList.add('is-swipezone');
         }
-      },
-      { passive: true }
-    );
+      }
+    }, { passive: true });
 
     function endTouch() {
       tracking = false;
@@ -247,11 +294,14 @@
     host.addEventListener('touchcancel', endTouch, { passive: true });
   }
 
-  /* Kartlar, hero və yan panel kartları */
-  $$('[data-preview]').forEach(function (host) {
-    var video = $('video', host);
-    bindPreview(host, video, host.getAttribute('data-preview'));
-  });
+  function initPreviews(root) {
+    $$('[data-preview]', root || d).forEach(function (host) {
+      if (host.getAttribute('data-preview-bound')) return;
+      host.setAttribute('data-preview-bound', '1');
+      bindPreview(host, $('video', host), host.getAttribute('data-preview'));
+    });
+  }
+  initPreviews();
 
   /* ==================================================================
      WATCH SƏHİFƏSİ
@@ -264,7 +314,7 @@
     var replay = $('#replayBtn');
     var nextLink = $('#nextBtn');
     var slug = video.getAttribute('data-slug');
-    var done = false;
+    var bumpEl = slug ? $('[data-views-for="' + slug + '"]') : null;
 
     function showEnd() {
       if (!endPanel) return;
@@ -277,95 +327,68 @@
     }
     function hideEnd() {
       if (endPanel) endPanel.hidden = true;
+      video.classList.remove('is-ended');
     }
 
-    on(video, 'ended', showEnd);
+    on(video, 'ended', function () {
+      video.classList.add('is-ended');
+      showEnd();
+    });
     on(video, 'play', hideEnd);
     on(video, 'seeked', function () {
       if (video.currentTime < video.duration - 0.4) hideEnd();
     });
 
-    on(replay, 'click', function () {
+    function replayNow() {
       hideEnd();
-      try {
-        video.currentTime = 0;
-      } catch (e) {}
+      try { video.currentTime = 0; } catch (e) {}
       var p = video.play();
       if (p && p.catch) p.catch(function () {});
-    });
-
-    /* "Növbəti video" — əvvəlcədən yüklənmiş mənbə varsa sürətli keçid */
-    if (nextLink) {
-      var href = nextLink.getAttribute('href');
-      on(nextLink, 'mouseenter', function () {
-        var l = d.createElement('link');
-        l.rel = 'prefetch';
-        l.href = href;
-        l.as = 'document';
-        d.head.appendChild(l);
-      });
-      on(nextLink, 'click', function (e) {
-        /* brauzerin adi naviqasiyası — link həmişə işləyir */
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-      });
     }
+    on(replay, 'click', replayNow);
 
-    /* Klaviatura: "R" → yenidən, "N" → növbəti */
+    /* Klaviatura: R → yenidən, N → növbəti */
     d.addEventListener('keydown', function (e) {
-      if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      var tag = e.target && e.target.tagName ? e.target.tagName : '';
+      if (/INPUT|TEXTAREA|SELECT/.test(tag) || (e.target && e.target.isContentEditable)) return;
       if (e.key === 'r' || e.key === 'R') {
-        if (endPanel && !endPanel.hidden) return;
+        e.preventDefault();
+        replayNow();
+      } else if (e.key === 'n' || e.key === 'N') {
+        if (nextLink && nextLink.getAttribute('href')) {
+          e.preventDefault();
+          window.location.href = nextLink.getAttribute('href');
+        }
       }
     });
 
-    /* ---------------- izlənmə sayğacı ---------------- */
+    /* ---------------- izlənmə sayğacı (yalnız brauzerdə) ---------------- */
     (function countView() {
       if (!slug) return;
       var key = 'pp_viewed_' + slug;
       var already = false;
-      try {
-        if (sessionStorage.getItem(key)) already = true;
-      } catch (e) {}
+      try { already = !!sessionStorage.getItem(key); } catch (e) {}
       if (already) return;
-      var el = $('[data-views-for="' + slug + '"]');
-      fetch('/api/views/' + encodeURIComponent(slug), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        keepalive: true
-      })
-        .then(function (r) {
-          return r.ok ? r.json() : null;
-        })
-        .then(function (data) {
-          if (!data || typeof data.views !== 'number') return;
-          try {
-            sessionStorage.setItem(key, '1');
-          } catch (e) {}
-          if (el) {
-            el.textContent = data.viewsFormatted || String(data.views);
-            el.classList.add('is-bumped');
-            setTimeout(function () {
-              el.classList.remove('is-bumped');
-            }, 600);
-          }
-        })
-        .catch(function () {});
+      localViews[slug] = (localViews[slug] || 0) + 1;
+      saveViews(localViews);
+      applyLocalViews();
+      try { sessionStorage.setItem(key, '1'); } catch (e) {}
+      if (bumpEl) {
+        bumpEl.classList.add('is-bumped');
+        setTimeout(function () { bumpEl.classList.remove('is-bumped'); }, 600);
+      }
     })();
 
     /* ---------------- linki kopyala ---------------- */
     function currentUrl() {
-      return window.location.origin + '/v/' + slug;
+      return window.location.origin + '/v/' + slug + '/';
     }
     function copy(text) {
       if (navigator.clipboard && window.isSecureContext) {
         return navigator.clipboard.writeText(text).then(
-          function () {
-            toast('Link kopyalandı ✓', true);
-          },
-          function () {
-            fallbackCopy(text);
-          }
+          function () { toast('Link kopyalandı ✓', true); },
+          function () { fallbackCopy(text); }
         );
       }
       fallbackCopy(text);
@@ -388,10 +411,7 @@
         toast('Link: ' + text, true);
       }
     }
-
-    on($('#copyBtn'), 'click', function () {
-      copy(currentUrl());
-    });
+    on($('#copyBtn'), 'click', function () { copy(currentUrl()); });
 
     /* ---------------- paylaşma menyusu ---------------- */
     var shareBtn = $('#shareBtn');
@@ -420,12 +440,8 @@
     on(shareBtn, 'click', function (e) {
       e.stopPropagation();
       if (navigator.share && /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)) {
-        navigator
-          .share({ title: pageTitle, url: currentUrl() })
-          .then(function () {})
-          .catch(function () {
-            toggleShare();
-          });
+        navigator.share({ title: pageTitle, url: currentUrl() })
+          .catch(function () { toggleShare(); });
         return;
       }
       toggleShare();
@@ -448,15 +464,166 @@
     d.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') toggleShare(false);
     });
-
-    /* ---------------- paylaşım üçün düzgün meta ---------------- */
-    if (navigator.share) {
-      /* heç nə lazım deyil — meta teqlər serverdə hazırdır */
-    }
   })();
 
   /* ==================================================================
-     AXTARIŞ TƏKLİFLƏRİ (header)
+     VİDEO MƏLUMATI  (/videos.json — statik fayl)
+     ================================================================== */
+  var videosPromise = null;
+  function loadVideos() {
+    if (!videosPromise) {
+      videosPromise = fetch('/videos.json', { cache: 'force-cache' })
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json();
+        })
+        .catch(function () {
+          videosPromise = null;
+          return { videos: [], tags: {}, categories: {} };
+        });
+    }
+    return videosPromise;
+  }
+
+  function rankList(list, q, tags, cats) {
+    tags = tags || {};
+    cats = cats || {};
+    var ql = String(q || '').toLowerCase().trim();
+    if (!ql) return list.slice();
+    function score(v) {
+      var s = 0;
+      var title = String(v.title || '').toLowerCase();
+      var desc = String(v.description || '').toLowerCase();
+      if (title === ql) s += 100;
+      if (title.indexOf(ql) === 0) s += 60;
+      if (title.indexOf(ql) > -1) s += 40;
+      if (desc.indexOf(ql) > -1) s += 15;
+      (v.tags || []).forEach(function (t) {
+        var label = String(tags[t] || t).toLowerCase();
+        if (label.indexOf(ql) > -1 || String(t).indexOf(ql) > -1) s += 25;
+      });
+      if (String(cats[v.category] || v.category || '').toLowerCase().indexOf(ql) > -1) s += 20;
+      return s;
+    }
+    return list
+      .map(function (v) { return { v: v, s: score(v) }; })
+      .filter(function (x) { return x.s > 0; })
+      .sort(function (a, b) { return b.s - a.s || (b.v.views || 0) - (a.v.views || 0); })
+      .map(function (x) { return x.v; });
+  }
+
+  /* Kart HTML-ı (axtarış səhifəsi üçün, JS ilə qurulur) */
+  function cardHtml(v) {
+    var extra = localViews[v.slug] || 0;
+    var views = (v.views || 0) + extra;
+    var tagsHtml = (v.tags || [])
+      .slice(0, 3)
+      .map(function (t) {
+        return '<li><a href="/teq/' + esc(t) + '/">#' + esc(t) + '</a></li>';
+      })
+      .join('');
+    return (
+      '<article class="vcard" data-slug="' + esc(v.slug) + '">' +
+        '<a class="vcard-media" href="/v/' + esc(v.slug) + '/" data-preview="' + esc(v.preview) + '" aria-label="' + esc(v.title) + '">' +
+          '<img class="vcard-poster" src="' + esc(v.poster) + '" alt="' + esc(v.title) + '" width="768" height="432" loading="lazy" decoding="async">' +
+          '<video class="vcard-video" muted playsinline loop preload="none" webkit-playsinline disablepictureinpicture aria-hidden="true" tabindex="-1"></video>' +
+          '<span class="vcard-shade" aria-hidden="true"></span>' +
+          '<span class="vcard-play" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor"/></svg></span>' +
+          '<span class="vcard-duration">' + fmtDuration(v.duration) + '</span>' +
+          (v.vip ? '<span class="vcard-badge-vip">VIP</span>' : '') +
+        '</a>' +
+        '<div class="vcard-body">' +
+          '<h3 class="vcard-title"><a href="/v/' + esc(v.slug) + '/">' + esc(v.title) + '</a></h3>' +
+          '<p class="vcard-meta">' +
+            '<span class="meta-views"><span data-views-for="' + esc(v.slug) + '" data-base="' + (v.views || 0) + '">' + fmtViews(views) + '</span> izlənmə</span>' +
+            '<span class="meta-dot" aria-hidden="true">•</span>' +
+            '<span class="meta-date">' + fmtDate(v.uploadedAt) + '</span>' +
+          '</p>' +
+          (tagsHtml ? '<ul class="vcard-tags">' + tagsHtml + '</ul>' : '') +
+        '</div>' +
+      '</article>'
+    );
+  }
+
+  /* ==================================================================
+     AXTARIŞ SƏHİFƏSİ  (/axtaris?q=...)  — tam brauzerdə
+     ================================================================== */
+  (function searchPage() {
+    var path = window.location.pathname.replace(/\/+$/, '');
+    if (path !== '/axtaris') return;
+
+    var q = '';
+    try {
+      q = (new URLSearchParams(window.location.search).get('q') || '').trim();
+    } catch (e) {
+      var m = /[?&]q=([^&]*)/.exec(window.location.search);
+      q = m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : '';
+    }
+
+    var inlineInput = $('#q2');
+    if (inlineInput && q) inlineInput.value = q;
+
+    var headSub = $('.page-head .page-sub');
+    var grid = $('.video-grid');
+    var emptyBox = $('.empty-state');
+
+    if (!q) {
+      if (headSub) headSub.textContent = 'Bütün videolar';
+      return;
+    }
+
+    document.title = 'Axtarış: ' + q + ' — PalmaPlay';
+    if (headSub) headSub.innerHTML = '"<strong>' + esc(q) + '</strong>" üçün axtarış edilir…';
+
+    loadVideos().then(function (data) {
+      var list = rankList(data.videos || [], q, data.tags, data.categories);
+      var main = $('#main');
+
+      if (!list.length) {
+        if (grid) grid.parentNode.removeChild(grid);
+        if (headSub) {
+          headSub.innerHTML = '"<strong>' + esc(q) + '</strong>" üçün 0 nəticə';
+        }
+        if (!emptyBox && main) {
+          var div = d.createElement('div');
+          div.className = 'empty-state';
+          div.innerHTML =
+            '<span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.4" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg></span>' +
+            '<p class="empty-text">"' + esc(q) + '" üçün heç bir video tapılmadı.</p>' +
+            '<a class="btn btn-primary" href="/">Ana səhifəyə qayıt</a>';
+          main.appendChild(div);
+        }
+        return;
+      }
+
+      if (headSub) {
+        headSub.innerHTML = '"<strong>' + esc(q) + '</strong>" üçün ' + list.length + ' nəticə';
+      }
+      if (emptyBox && emptyBox.parentNode) emptyBox.parentNode.removeChild(emptyBox);
+
+      var html =
+        '<div class="video-grid" role="list">' +
+        list
+          .map(function (v) {
+            return '<div role="listitem">' + cardHtml(v) + '</div>';
+          })
+          .join('') +
+        '</div>';
+
+      if (grid && grid.parentNode) {
+        grid.outerHTML = html;
+      } else if (main) {
+        main.insertAdjacentHTML('beforeend', html);
+      }
+
+      initPreviews();
+      applyLocalViews();
+      revealCards();
+    });
+  })();
+
+  /* ==================================================================
+     AXTARIŞ TƏKLİFLƏRİ (header) — statik videos.json üzərindən
      ================================================================== */
   (function searchSuggest() {
     var form = $('#searchForm');
@@ -477,30 +644,18 @@
       input.setAttribute('aria-expanded', 'false');
     }
 
-    function render(results, q) {
+    function render(results) {
       if (!results.length) {
         hide();
         return;
       }
       box.innerHTML = results
         .map(function (r) {
-          var safeTitle = String(r.title)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
           return (
-            '<a class="suggest-item" role="option" href="/v/' +
-            encodeURIComponent(r.slug) +
-            '">' +
-            '<img class="suggest-thumb" src="' +
-            r.poster +
-            '" alt="" loading="lazy" decoding="async">' +
-            '<span class="suggest-text"><span class="suggest-title">' +
-            safeTitle +
-            '</span><span class="suggest-meta">' +
-            r.viewsFormatted +
-            ' izlənmə</span></span></a>'
+            '<a class="suggest-item" role="option" href="/v/' + encodeURIComponent(r.slug) + '/">' +
+            '<img class="suggest-thumb" src="' + esc(r.poster) + '" alt="" loading="lazy" decoding="async">' +
+            '<span class="suggest-text"><span class="suggest-title">' + esc(r.title) + '</span>' +
+            '<span class="suggest-meta">' + fmtViews(r.views) + ' izlənmə</span></span></a>'
           );
         })
         .join('');
@@ -520,25 +675,23 @@
         return;
       }
       timer = setTimeout(function () {
-        fetch('/api/search?q=' + encodeURIComponent(q))
-          .then(function (r) {
-            return r.json();
-          })
-          .then(function (data) {
-            if (input.value.trim() !== q) return;
-            render(data.results || [], q);
-          })
-          .catch(hide);
-      }, 160);
+        loadVideos().then(function (data) {
+          if (input.value.trim() !== q) return;
+          var list = rankList(data.videos || [], q, data.tags, data.categories).slice(0, 8);
+          render(list);
+        });
+      }, 140);
     });
 
     on(input, 'keydown', function (e) {
       if (box.hidden) return;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
+        if (!items.length) return;
         cursor = (cursor + 1) % items.length;
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
+        if (!items.length) return;
         cursor = (cursor - 1 + items.length) % items.length;
       } else if (e.key === 'Enter') {
         if (cursor > -1 && items[cursor]) {
@@ -556,7 +709,6 @@
       items.forEach(function (el, i) {
         el.classList.toggle('is-cursor', i === cursor);
       });
-      if (items[cursor]) input.setAttribute('aria-activedescendant', '');
     });
 
     on(input, 'blur', function () {
@@ -566,58 +718,32 @@
       if (input.value.trim() && items.length) box.hidden = false;
     });
 
-    /* header axtarışı boşdursa /axtaris-a keç */
     on(form, 'submit', function (e) {
       var q = input.value.trim();
       if (!q) {
         e.preventDefault();
-        window.location.href = '/axtaris';
+        window.location.href = '/axtaris/';
       }
     });
   })();
 
-  /* ==================================================================
-     Kartdakı izlənmə sayğacını API ilə sinxronlaşdır (yumşaq)
-     ================================================================== */
-  (function syncCounts() {
-    var nodes = $$('[data-views-for]');
-    if (!nodes.length) return;
-    if (!('IntersectionObserver' in window)) return;
-
-    var io = new IntersectionObserver(
-      function (entries) {
-        entries.forEach(function (entry) {
-          if (!entry.isIntersecting) return;
-          io.unobserve(entry.target);
-        });
-      },
-      { rootMargin: '200px' }
-    );
-    nodes.forEach(function (n) {
-      io.observe(n);
-    });
-  })();
-
-  /* ------------------------------------------------- son sürüşdürmə effekti */
-  (function niceScroll() {
-    if (reduceMotion) return;
-    /* kartlar görünəndə yumşaq çıxış */
-    if (!('IntersectionObserver' in window)) return;
-    var cards = $$('.vcard, .side-card');
+  /* ------------------------------------------------- kartların çıxış effekti */
+  function revealCards() {
+    if (reduceMotion || !('IntersectionObserver' in window)) return;
+    var cards = $$('.vcard:not(.is-in), .side-card:not(.is-in)');
     if (!cards.length) return;
     var io = new IntersectionObserver(
       function (entries) {
-        entries.forEach(function (e) {
-          if (e.isIntersecting) {
-            e.target.classList.add('is-in');
-            io.unobserve(e.target);
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-in');
+            io.unobserve(entry.target);
           }
         });
       },
       { rootMargin: '0px 0px -8% 0px' }
     );
-    cards.forEach(function (c) {
-      io.observe(c);
-    });
-  })();
+    cards.forEach(function (c) { io.observe(c); });
+  }
+  revealCards();
 })();
